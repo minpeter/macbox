@@ -13,7 +13,7 @@ eval "$_env"
 : "${MACBOX_VM:=mac}" "${MACBOX_CONTAINER:=macbox}" "${MACBOX_IMAGE:=macbox:run}"
 : "${MACBOX_SSH_HOST:=macbox}" "${MACBOX_SSH_PORT:=2226}" "${MACBOX_SCREEN_PORT:=6081}"
 : "${MACBOX_GUEST_USER:=dev}" "${MACBOX_CPUS:=8}" "${MACBOX_MEMORY:=12G}" "${MACBOX_DISK_SIZE:=160G}"
-: "${MACBOX_RESOLUTION:=1920x1080}" "${MACBOX_REFRESH:=60}" "${MACBOX_CPUSET:=}"
+: "${MACBOX_RESOLUTION:=1920x1080}" "${MACBOX_REFRESH:=60}" "${MACBOX_CPUSET:=}" "${MACBOX_CPU_SHARES:=4096}"
 : "${MACBOX_RENDER_NODE:=/dev/dri/renderD128}" "${MACBOX_DISK_CACHE:=none}" "${MACBOX_GPU_TUNING:=auto}"
 : "${MACBOX_COHERENT:=auto}" "${MACBOX_VIDEO:=off}" "${MACBOX_VIEW_SWITCH:=off}"
 : "${MACBOX_SIM_PREFIX:=macbox}" "${MACBOX_POOL:=full slim-1 slim-2 sharp small}"
@@ -56,16 +56,17 @@ container_start() {
   container_up && return 0
   image_built || die "the image $MACBOX_IMAGE isn't built: run macbox build"
   $DOCKER rm -f "$C" >/dev/null 2>&1 || true
-  local e dev=(--device /dev/kvm --device "$MACBOX_RENDER_NODE") vol=() wl
+  local e dev=(--device /dev/kvm --device "$MACBOX_RENDER_NODE") vol=() wl sched=()
   mapfile -t e < <(cenv)
   [ -e /dev/udmabuf ] && dev+=(--device /dev/udmabuf)   # AMD GPUs import guest memory through it
+  [ -n "${MACBOX_CPU_SHARES:-}" ] && [ "$MACBOX_CPU_SHARES" -gt 0 ] 2>/dev/null && sched+=(--cpu-shares "$MACBOX_CPU_SHARES")
   # With MACBOX_VIEW_SWITCH=on the host's desktop is reachable whatever the view, for a later move.
   if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
     if wl=$(host_wayland); then vol=(-v "$wl:/tmp/host-wayland/wayland-0")
     elif [ "$(view)" = local ]; then warn "view local, but this shell has no Wayland session (WAYLAND_DISPLAY): the window goes to the browser stream"; fi
   fi
   # seccomp/AppArmor unconfined: passt, the VM's network, needs a user namespace.
-  $DOCKER run -d --name "$C" --init "${e[@]}" \
+  $DOCKER run -d --name "$C" --init "${sched[@]}" "${e[@]}" \
     --security-opt seccomp=unconfined --security-opt apparmor=unconfined "${dev[@]}" \
     -v "$MACBOX_HOME:$MACBOX_HOME" -v "$REPO:$REPO:ro" "${vol[@]}" \
     -p "127.0.0.1:$MACBOX_SSH_PORT:22" -p "127.0.0.1:$MACBOX_SCREEN_PORT:6080" \
@@ -199,7 +200,8 @@ LIVE
     ctl set "$MACBOX_VM" "${env[@]}" >/dev/null
   else
     drop_managed "$live"
-    local env=(--env "M2V_LIVE=" --env "M2V_ARL_FACTS=" --env REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=)
+    local env=(--env "M2V_LIVE=" --env "M2V_ARL_FACTS=" --env REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=
+      --env "REIMS_VGPU_NON_APPLE_GPU=" --env "REIMS_VGPU_STATS=")
     for k in $COHERENT_ENV; do env+=(--env "$k="); done
     gpu_is_amd && env+=(--env MESA_VK_ENABLE_SUBMIT_THREAD=1)
     ctl set "$MACBOX_VM" "${env[@]}" >/dev/null
