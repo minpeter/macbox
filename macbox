@@ -13,8 +13,8 @@ eval "$_env"
 : "${MACBOX_VM:=mac}" "${MACBOX_CONTAINER:=macbox}" "${MACBOX_IMAGE:=macbox:run}"
 : "${MACBOX_SSH_HOST:=macbox}" "${MACBOX_SSH_PORT:=2226}" "${MACBOX_SCREEN_PORT:=6081}"
 : "${MACBOX_GUEST_USER:=dev}" "${MACBOX_CPUS:=8}" "${MACBOX_MEMORY:=12G}" "${MACBOX_DISK_SIZE:=160G}"
-: "${MACBOX_RESOLUTION:=1920x1080}" "${MACBOX_REFRESH:=60}" "${MACBOX_CPUSET:=}" "${MACBOX_CPU_SHARES:=4096}"
-: "${MACBOX_RENDER_NODE:=/dev/dri/renderD128}" "${MACBOX_DISK_CACHE:=none}" "${MACBOX_GPU_TUNING:=auto}"
+: "${MACBOX_RESOLUTION:=1920x1080}" "${MACBOX_REFRESH:=60}" "${MACBOX_CPUSET:=}" "${MACBOX_CPU_SHARES:=4096}" "${MACBOX_CGROUP_PARENT:=macbox.slice}"
+: "${MACBOX_RENDER_NODE:=/dev/dri/renderD128}" "${MACBOX_DISK_CACHE:=none}" "${MACBOX_DISK_DISCARD:=ignore}" "${MACBOX_GPU_TUNING:=auto}"
 : "${MACBOX_COHERENT:=auto}" "${MACBOX_VIDEO:=off}" "${MACBOX_VIEW_SWITCH:=off}"
 : "${MACBOX_SIM_PREFIX:=macbox}" "${MACBOX_POOL:=full slim-1 slim-2 sharp small}"
 : "${MACBOX_T3_HOST_ID:=$MACBOX_SSH_HOST}" "${MACBOX_T3_SETTINGS:=$HOME/.t3/userdata/settings.json}"
@@ -60,6 +60,9 @@ container_start() {
   mapfile -t e < <(cenv)
   [ -e /dev/udmabuf ] && dev+=(--device /dev/udmabuf)   # AMD GPUs import guest memory through it
   [ -n "${MACBOX_CPU_SHARES:-}" ] && [ "$MACBOX_CPU_SHARES" -gt 0 ] 2>/dev/null && sched+=(--cpu-shares "$MACBOX_CPU_SHARES")
+  if [ -n "${MACBOX_CGROUP_PARENT:-}" ] && systemctl cat "$MACBOX_CGROUP_PARENT" >/dev/null 2>&1; then
+    sched+=(--cgroup-parent "$MACBOX_CGROUP_PARENT")
+  fi
   # With MACBOX_VIEW_SWITCH=on the host's desktop is reachable whatever the view, for a later move.
   if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
     if wl=$(host_wayland); then vol=(-v "$wl:/tmp/host-wayland/wayland-0")
@@ -213,7 +216,7 @@ qemu_extra() {  # the network (passt, SSH forwarded by Docker) and the disk's op
   mac=$(cat "$RUN/mac")
   for a in -netdev '{"type":"passt","id":"net0","tcp-ports":[{"str":"22"}],"ipv6":false}' \
     -device "virtio-net-pci,netdev=net0,id=net0,mac=$mac,addr=0x3" \
-    -set "drive.disk.cache=$MACBOX_DISK_CACHE" -set drive.disk.discard=unmap; do
+    -set "drive.disk.cache=$MACBOX_DISK_CACHE" -set "drive.disk.discard=$MACBOX_DISK_DISCARD"; do
     out+=("$(printf '%q' "$a")")
   done
   # QEMU 0015: do not send unchanged keyboard reports at idle. Only a build with the patch has the
@@ -255,6 +258,8 @@ MACBOX_RESOLUTION=$MACBOX_RESOLUTION
 MACBOX_REFRESH=$MACBOX_REFRESH
 # Host CPUs to pin QEMU to (taskset list, e.g. 0-7 for the performance cores); empty: no pinning
 MACBOX_CPUSET=$MACBOX_CPUSET
+MACBOX_CPU_SHARES=$MACBOX_CPU_SHARES
+MACBOX_CGROUP_PARENT=$MACBOX_CGROUP_PARENT
 # Host CPUs for macbox build (taskset list, e.g. the efficiency cores); empty: all
 MACBOX_BUILD_CPUSET=${MACBOX_BUILD_CPUSET:-}
 MACBOX_RENDER_NODE=${node:-$MACBOX_RENDER_NODE}
@@ -700,7 +705,8 @@ PY
 }
 
 coherent_state() {
-  if ! coherent_on || ! tuning_on; then echo "off (MACBOX_COHERENT=on to turn it on)"
+  if ! tuning_on; then echo "off (upstream Reims build; legacy Coherent patch applies only to -macbox builds)"
+  elif ! coherent_on; then echo "off (MACBOX_COHERENT=on to turn it on)"
   elif grep -qx 'surface_coherent=0' "$RUN/live.conf" 2>/dev/null; then
     echo "off (pipeline tuning on, no VK_EXT_host_image_copy)"
   elif [ -e "$RUN/coherent/coherent.running" ] && ! vm_running; then

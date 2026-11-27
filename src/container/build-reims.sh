@@ -15,12 +15,13 @@
 set -euo pipefail
 : "${MACBOX_HOME:?}" "${MACBOX_REPO:?}"
 . "$MACBOX_REPO/src/versions.env"
-UPSTREAM=0 SWITCH=1
+UPSTREAM=0 LATEST=0 SWITCH=1
 for a in "$@"; do
   case "$a" in
     --upstream) UPSTREAM=1 ;;
+    --latest) LATEST=1 ;;
     --no-switch) SWITCH=0 ;;
-    *) echo "usage: build-reims.sh [--upstream] [--no-switch]" >&2; exit 2 ;;
+    *) echo "usage: build-reims.sh [--upstream [--latest]] [--no-switch]" >&2; exit 2 ;;
   esac
 done
 say() { printf '== %s %s\n' "$(date +%H:%M:%S)" "$*"; }
@@ -45,6 +46,7 @@ checkout() {
   [ -d "$dir/.git" ] || git clone -q "$repo" "$dir"
   git -C "$dir" remote set-url origin "$repo"
   git -C "$dir" am --abort >/dev/null 2>&1 || true
+  rm -rf "$dir/.git/rebase-apply"
   git -C "$dir" fetch -q origin "$ref" 2>/dev/null || git -C "$dir" fetch -q origin
   if [ "$ref" = "master" ] || [ "$ref" = "main" ]; then
     git -C "$dir" checkout -q -f --detach "origin/$ref"
@@ -64,8 +66,10 @@ apply() {  # apply <dir> <patch dir>
 
 R="$SRC/reims-vgpu"
 if [ "$UPSTREAM" = 1 ]; then
-  say "Reims vGPU: master (+ upstream Linux 7.0 no-collapse patches if present)"
-  checkout "$R" "$REIMS_REPO" master
+  UREF="${UPSTREAM_REIMS_REF:-master}"
+  [ "$LATEST" = 1 ] && UREF=master
+  say "Reims vGPU: upstream ${UREF:0:12} (+ upstream-reims / upstream-qemu patches if present)"
+  checkout "$R" "$REIMS_REPO" "$UREF"
   [ -d "$MACBOX_REPO/src/patches/upstream-reims" ] && apply "$R" "$MACBOX_REPO/src/patches/upstream-reims"
   rm -rf "$R/.git/modules/vendor/qemu/rebase-apply"
   git -C "$R/vendor/qemu" reset -q --hard >/dev/null 2>&1 || true
