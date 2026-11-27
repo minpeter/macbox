@@ -201,6 +201,7 @@ LIVE
     drop_managed "$live"
     local env=(--env "M2V_LIVE=" --env "M2V_ARL_FACTS=" --env REIMS_VGPU_PRIVATE_SKIP_PAGE_UP=)
     for k in $COHERENT_ENV; do env+=(--env "$k="); done
+    gpu_is_amd && env+=(--env MESA_VK_ENABLE_SUBMIT_THREAD=1)
     ctl set "$MACBOX_VM" "${env[@]}" >/dev/null
   fi
 }

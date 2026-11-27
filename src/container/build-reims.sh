@@ -64,9 +64,11 @@ apply() {  # apply <dir> <patch dir>
 
 R="$SRC/reims-vgpu"
 if [ "$UPSTREAM" = 1 ]; then
-  say "Reims vGPU: master, no patches"
+  say "Reims vGPU: master (+ upstream Linux 7.0 no-collapse patches if present)"
   checkout "$R" "$REIMS_REPO" master
+  [ -d "$MACBOX_REPO/src/patches/upstream-reims" ] && apply "$R" "$MACBOX_REPO/src/patches/upstream-reims"
   git -C "$R" submodule update -q --init --depth 1 vendor/qemu || git -C "$R" submodule update -q --init vendor/qemu
+  [ -d "$MACBOX_REPO/src/patches/upstream-qemu" ] && apply "$R/vendor/qemu" "$MACBOX_REPO/src/patches/upstream-qemu"
   SUFFIX=-upstream
 else
   say "Reims vGPU ${REIMS_REF:0:7} + patches/reims-vgpu"

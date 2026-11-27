@@ -1,0 +1,34 @@
+From 54a0ca4d767828c6d95f9565a829928a6ac66ed0 Mon Sep 17 00:00:00 2001
+From: minpeter <kali2005611@gmail.com>
+Date: Fri, 27 Nov 2026 16:30:26 +0900
+Subject: [PATCH] reims-ctl: allow Linux >= 6.13 when shmem_enabled is
+ [never]/[deny] (paired with no MADV_COLLAPSE)
+
+---
+ crates/reims-ctl/src/runtime.rs | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/crates/reims-ctl/src/runtime.rs b/crates/reims-ctl/src/runtime.rs
+index 4361c5e..ba4db2d 100644
+--- a/crates/reims-ctl/src/runtime.rs
++++ b/crates/reims-ctl/src/runtime.rs
+@@ -164,8 +164,15 @@ fn kernel_version(release: &str) -> Option<(u32, u32)> {
+ }
+ 
+ /// Why a kernel of version `v` runs no VM on reims-vgpu's GPU, if it does not ([`MIN_LINUX`]).
++fn shmem_thp_disabled() -> bool {
++    std::fs::read_to_string("/sys/kernel/mm/transparent_hugepage/shmem_enabled")
++        .map(|s| s.contains("[never]") || s.contains("[deny]"))
++        .unwrap_or(false)
++}
++
+ pub fn kernel_problem(v: (u32, u32)) -> Option<String> {
+-    (v < MIN_LINUX).then(|| {
++    let floor = if shmem_thp_disabled() { (6, 13) } else { MIN_LINUX };
++    (v < floor).then(|| {
+         let min = format!("{}.{}", MIN_LINUX.0, MIN_LINUX.1);
+         format!(
+             "this host runs Linux {}.{}, and a VM on reims-vgpu's GPU needs Linux {min} or later: \
+-- 
+2.53.0
+
