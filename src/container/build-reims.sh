@@ -43,9 +43,14 @@ fi
 checkout() {
   local dir=$1 repo=$2 ref=$3
   [ -d "$dir/.git" ] || git clone -q "$repo" "$dir"
+  git -C "$dir" remote set-url origin "$repo"
   git -C "$dir" am --abort >/dev/null 2>&1 || true
   git -C "$dir" fetch -q origin "$ref" 2>/dev/null || git -C "$dir" fetch -q origin
-  git -C "$dir" checkout -q -f --detach "$ref"
+  if [ "$ref" = "master" ] || [ "$ref" = "main" ]; then
+    git -C "$dir" checkout -q -f --detach "origin/$ref"
+  else
+    git -C "$dir" checkout -q -f --detach "$ref"
+  fi
   git -C "$dir" reset -q --hard
 }
 apply() {  # apply <dir> <patch dir>
@@ -101,21 +106,29 @@ PC="$TARGET/dist-vulkan/lib/pkgconfig"
 [ -f "$PC/reims-vgpu.pc" ] || { echo "the library's build left no $PC/reims-vgpu.pc" >&2; exit 1; }
 
 QB="$BUILD/qemu"
+[ "$UPSTREAM" = 1 ] && QB="$BUILD/qemu-upstream"
+QEMU_SOURCE=$(git -C "$R/vendor/qemu" rev-parse HEAD)
+[ "$(cat "$QB/qemu-source" 2>/dev/null || true)" = "$QEMU_SOURCE" ] || rm -rf "$QB"
 mkdir -p "$QB"
+VGPU_FLAG=--enable-pvg
+grep -q "option('reims_vgpu'" "$R/vendor/qemu/meson_options.txt" 2>/dev/null && VGPU_FLAG=--enable-reims-vgpu
 if [ ! -f "$QB/build.ninja" ] || ! cmp -s "$PC/reims-vgpu.pc" "$QB/reims-vgpu.pc.configured"; then
-  say "configuring QEMU"
+  say "configuring QEMU ($VGPU_FLAG)"
   (cd "$QB" && PKG_CONFIG_PATH="$PC" "$R/vendor/qemu/configure" --prefix=/reims-ctl-qemu \
     --target-list=x86_64-softmmu --enable-kvm --disable-sdl --enable-gtk --enable-slirp \
-    --enable-pvg --disable-docs --disable-tests --disable-werror >/dev/null)
+    "$VGPU_FLAG" --disable-docs --disable-tests --disable-werror >/dev/null)
   cp "$PC/reims-vgpu.pc" "$QB/reims-vgpu.pc.configured"
+  printf '%s\n' "$QEMU_SOURCE" >"$QB/qemu-source"
 fi
 say "building QEMU"
 ninja -C "$QB" >/dev/null
 STAGE="$BUILD/qemu-stage"
 rm -rf "$STAGE"
 DESTDIR="$STAGE" ninja -C "$QB" install >/dev/null
+[ -x "$TARGET/dist-vulkan/bin/reims-vgpu-compile" ] && cp "$TARGET/dist-vulkan/bin/reims-vgpu-compile" "$STAGE/reims-ctl-qemu/bin/"
 [ -x "$STAGE/reims-ctl-qemu/bin/qemu-system-x86_64" ]
-find "$STAGE/reims-ctl-qemu" -name ReimsVgpu.rom -type f | grep -q . || { echo "QEMU has no ReimsVgpu.rom" >&2; exit 1; }
+"$STAGE/reims-ctl-qemu/bin/qemu-system-x86_64" -device help 2>/dev/null | grep -qE '"(reims-graphics-pci|apple-gfx-pci)"' ||
+  find "$STAGE/reims-ctl-qemu" -name 'Reims*.rom' -type f | grep -q . || { echo "QEMU has no reims-graphics-pci / Reims ROM" >&2; exit 1; }
 ID="$(date +%Y%m%d-%H%M%S)-$COMMIT$SUFFIX"
 mv "$STAGE/reims-ctl-qemu" "$DATA/qemu/$ID"
 rm -rf "$STAGE"

@@ -32,23 +32,24 @@ if [ ! -d node_modules/node-swift ]; then
 fi
 
 # Thunks for CoreDeviceShim (done once; marked by the comment line).
-S=Sources/CoreDeviceShim/CoreDeviceTrampolines.S
-if [ -f "$S" ] && ! grep -q "x86_64 thunks" "$S"; then
-  perl -0pi -e '
-    my @t; while (/^\.long (_\w+) - (_\w+Descriptor)$/mg) { push @t, $1 }
-    if (@t) {
-      my $th = "// x86_64 thunks: x86_64 Mach-O cannot subtract a symbol defined in another\n// file, so these async function pointers point at local jumps to it.\n#if defined(__x86_64__)\n.text\n"
-        . join("", map { "${_}Local:\n    jmp $_\n" } @t)
-        . "#define SSCD_LOCAL(x) x##Local\n#else\n#define SSCD_LOCAL(x) x\n#endif\n\n";
-      s/^\.data$/$th.data/m;
-      s/^\.long (_\w+) - (_\w+Descriptor)$/.long SSCD_LOCAL($1) - $2/mg;
-    }' "$S"
-fi
+for S in Sources/CoreDeviceShim/*.S; do
+  if [ -f "$S" ] && ! grep -q "x86_64 thunks" "$S"; then
+    perl -0pi -e '
+      my @t; while (/^\.long (_\w+) - (_\w+Descriptor)$/mg) { push @t, $1 }
+      if (@t) {
+        my $th = "// x86_64 thunks: x86_64 Mach-O cannot subtract a symbol defined in another\n// file, so these async function pointers point at local jumps to it.\n#if defined(__x86_64__)\n.text\n"
+          . join("", map { "${_}Local:\n    jmp $_\n" } @t)
+          . "#define SSCD_LOCAL(x) x##Local\n#else\n#define SSCD_LOCAL(x) x\n#endif\n\n";
+        s/^\.data$/$th.data/m;
+        s/^\.long (_\w+) - (_\w+Descriptor)$/.long SSCD_LOCAL($1) - $2/mg;
+      }' "$S"
+  fi
+done
 
 # Flush each H.264 frame (done once; marked by the comment line).
 E=Sources/SimNative/H264Encoder.swift
 if [ -f "$E" ] && ! grep -q "x86_64 software encoder" "$E"; then
-  perl -0pi -e 's/(            if status != noErr \{\n                completion\.resume\(returning: nil\)\n            \})/$1 else {\n                \/\/ x86_64 software encoder: emit this frame now instead of after the look-ahead.\n                VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentationTimeStamp)\n            }/' "$E"
+  perl -0pi -e 's/(            if status != noErr \{\n                completion\.resume\(returning: (?:nil|\.failed)\)\n            \})/$1 else {\n                \/\/ x86_64 software encoder: emit this frame now instead of after the look-ahead.\n                VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentationTimeStamp)\n            }/' "$E"
   grep -q "x86_64 software encoder" "$E" || { echo "H264Encoder patch did not apply (expo-device-hub changed: update this script)" >&2; exit 1; }
 fi
 
