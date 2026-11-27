@@ -60,8 +60,12 @@ container_start() {
   mapfile -t e < <(cenv)
   [ -e /dev/udmabuf ] && dev+=(--device /dev/udmabuf)   # AMD GPUs import guest memory through it
   [ -n "${MACBOX_CPU_SHARES:-}" ] && [ "$MACBOX_CPU_SHARES" -gt 0 ] 2>/dev/null && sched+=(--cpu-shares "$MACBOX_CPU_SHARES")
-  if [ -n "${MACBOX_CGROUP_PARENT:-}" ] && systemctl cat "$MACBOX_CGROUP_PARENT" >/dev/null 2>&1; then
-    sched+=(--cgroup-parent "$MACBOX_CGROUP_PARENT")
+  if [ -n "${MACBOX_CGROUP_PARENT:-}" ]; then
+    if systemctl cat "$MACBOX_CGROUP_PARENT" >/dev/null 2>&1; then
+      sched+=(--cgroup-parent "$MACBOX_CGROUP_PARENT")
+    else
+      warn "cgroup slice $MACBOX_CGROUP_PARENT is not installed; container will run in default system.slice"
+    fi
   fi
   # With MACBOX_VIEW_SWITCH=on the host's desktop is reachable whatever the view, for a later move.
   if [ "$(view)" = local ] || [ "$MACBOX_VIEW_SWITCH" = on ]; then
@@ -266,6 +270,7 @@ MACBOX_RENDER_NODE=${node:-$MACBOX_RENDER_NODE}
 # none (the default: macOS's NVMe driver panicked under heavy swap with writeback), writeback, or
 # unsafe (faster; a crash of the host itself can corrupt the VM's disk)
 MACBOX_DISK_CACHE=$MACBOX_DISK_CACHE
+MACBOX_DISK_DISCARD=$MACBOX_DISK_DISCARD
 # auto: macbox's metal2vulkan tuning with the macbox build; on; off
 MACBOX_GPU_TUNING=$MACBOX_GPU_TUNING
 # auto (on with an Arrow Lake iGPU, where it runs day to day), on, off: Coherent, zero-copy
@@ -755,7 +760,7 @@ macbox: a full macOS VM with GPU acceleration, Xcode, iOS Simulators and T3 Code
 Setup (docs/setup.md):
   macbox init                 config ($CONF), an SSH key and the ssh alias $MACBOX_SSH_HOST
   macbox doctor               check the host
-  macbox build [--upstream]   the image, then Reims vGPU + metal2vulkan + QEMU (patched; --upstream: as upstream)
+  macbox build [--upstream [--latest]]   the image, then Reims vGPU + metal2vulkan + QEMU (patched; --upstream: pinned upstream + upstream patches; --latest: floating master)
   macbox create [--macos tahoe] [--offline]   a new VM; macOS downloads from Apple
   macbox next                 where the setup stands, and the next step
   macbox recovery-fix [--ssh|--user]   type the Metal error-mode line into Recovery's Terminal;

@@ -6,8 +6,9 @@
 #   - the reims-vgpu library on the Vulkan platform, and QEMU on it, installed as
 #     ~/.local/share/reims-ctl/qemu/<date>-<commit><suffix> with qemu/current pointing at it.
 #
-#   build-reims.sh [--upstream] [--no-switch]
-#     --upstream    Reims vGPU's master as it is (its own metal2vulkan and QEMU), no patches
+#   build-reims.sh [--upstream [--latest]] [--no-switch]
+#     --upstream    Reims vGPU at pinned UPSTREAM_REIMS_REF (+ src/patches/upstream-{reims,qemu})
+#     --latest      with --upstream, check out floating origin/master instead of UPSTREAM_REIMS_REF
 #     --no-switch   install the new QEMU beside the others without moving qemu/current
 #
 # Needs about 25 GB free in MACBOX_HOME and 20 to 60 minutes. Build trees stay in
